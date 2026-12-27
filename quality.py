@@ -2,10 +2,21 @@
 import concurrent.futures
 import json
 import os
+from collections import Counter
 from pathlib import Path
+from threading import Lock
 import subprocess
 import tempfile
 import time
+
+errors = Counter()
+lock = Lock()
+
+
+def record(key):
+    with lock:
+        errors[key] += 1
+
 
 SIZE = 131072
 SPEED = f"https://speed.cloudflare.com/__down?bytes={SIZE}"
@@ -17,16 +28,21 @@ def fetch(port, url):
             "--silent", "--fail", "--max-time", "7", "--max-filesize", str(SIZE),
             "--user-agent", "Mozilla/5.0", "--output", os.devnull, "--write-out",
             "%{http_code} %{size_download} %{time_total} %{content_type}", url]
+    if not port:
+        args[2:6] = []
     res = subprocess.run(args, capture_output=True, timeout=9, text=True)
     if res.returncode:
+        record(f"curl {res.returncode} " + res.stdout[:3])
         return None
     code, length, duration, mime = res.stdout.split(maxsplit=3)
     if code != "200":
+        record("http " + code)
         return None
     if url == SPEED and int(length) == SIZE and mime.startswith("application/octet-stream"):
         return float(duration)
     if url == TIKTOK and int(length) > 0 and mime.startswith("text/plain"):
         return float(duration)
+    record("unexpected content " + length[:8])
     return None
 
 
@@ -45,9 +61,12 @@ def measure(pair):
         try:
             time.sleep(.45)
             if proc.poll() is not None:
+                record("xray exit " + str(proc.returncode))
                 return None
             first = fetch(port, SPEED)
             if first is None:
+                if fetch(port, TIKTOK):
+                    record("TikTok only")
                 return None
             web = fetch(port, TIKTOK)
             second = fetch(port, SPEED)
@@ -92,13 +111,17 @@ def prioritize(group, results):
 
 
 def optimize(profiles):
-    reports = []
+    reports = ["baseline " + str(bool(fetch(0, SPEED)))]
+    print("Direct:", reports, errors)
+    errors.clear()
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         for group in profiles:
             results = list(pool.map(measure, enumerate(group["outbounds"])))
-            reports.append(prioritize(group, results))
-    summary = "WHITE " + reports[0] + " | BLACK " + reports[1]
+            reports.append(prioritize(group, results) + " " + str(dict(errors)))
+            errors.clear()
+    summary = reports[0] + " | WHITE " + reports[1] + " | BLACK " + reports[2]
     print(summary)
+    Path("checks.txt").write_text(summary + "\n")
     if os.getenv("GITHUB_ENV"):
         with open(os.environ["GITHUB_ENV"], "a") as out:
-            print("CHECK_RESULTS=" + summary, file=out)
+            print("CHECK_RESULTS=" + " | ".join(x.split(" {")[0] for x in reports[1:]), file=out)
