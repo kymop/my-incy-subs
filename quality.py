@@ -46,12 +46,19 @@ def fetch(port, url):
     return None
 
 
+def probe_node(node):
+    # Xray 26.12 uses flat VLESS settings. INCY still accepts the nested form.
+    server = node["settings"]["vnext"][0]
+    return {**node, "settings": {"address": server["address"], "port": server["port"],
+                                **server["users"][0]}}
+
+
 def measure(pair):
     i, node = pair
     port = 23000 + i
     config = {"log": {"loglevel": "none"},
               "inbounds": [{"listen": "127.0.0.1", "port": port, "protocol": "socks"}],
-              "outbounds": [node]}
+              "outbounds": [probe_node(node)]}
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "probe.json"
         path.write_text(json.dumps(config), encoding="utf-8")
@@ -105,7 +112,7 @@ def prioritize(group, results):
                 "balancerTag": "video"})
     if tags:
         default["fallbackTag"] = tags[0]
-    if set(group["observatory"]["subjectSelector"]) - {"node-"}:
+    if len(tags) >= 3:
         group["observatory"]["probeInterval"] = "40s"
     return f"{len(tags)}/{len(nodes)} downloads, {len(video)} TikTok web"
 
@@ -117,6 +124,8 @@ def optimize(profiles):
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         for group in profiles:
             results = list(pool.map(measure, enumerate(group["outbounds"])))
+            if sum(v for k, v in errors.items() if k.startswith("xray exit")) == len(results):
+                raise RuntimeError("Probe configuration rejected by Xray")
             reports.append(prioritize(group, results) + " " + str(dict(errors)))
             errors.clear()
     summary = reports[0] + " | WHITE " + reports[1] + " | BLACK " + reports[2]
