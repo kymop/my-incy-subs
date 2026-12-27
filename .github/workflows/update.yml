@@ -5,7 +5,7 @@ on:
     - cron: '*/30 * * * *'
   workflow_dispatch:
   push:
-    paths: ['kymop.py']
+    paths: ['kymop.py', 'quality.py']
 
 jobs:
   build:
@@ -19,6 +19,15 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Verify Xray for connection checks
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 --max-time 60 -o xray.zip https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-64.zip
+          echo "70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e  xray.zip" | sha256sum --check
+          unzip -q xray.zip xray
+          chmod +x xray
+          echo "XRAY_BIN=$RUNNER_TEMP/xray" >> "$GITHUB_ENV"
+
       - name: Build KymopServers for INCY
         run: python kymop.py
 
@@ -30,5 +39,5 @@ jobs:
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
           git add black_top40.txt white_top40.txt KymopServers.json KymopServers.txt
-          git diff --quiet && git diff --staged --quiet || git commit -m "Update top-40 black and white lists"
+          git diff --quiet && git diff --staged --quiet || git commit -m "KymopServers | $CHECK_RESULTS"
           git push

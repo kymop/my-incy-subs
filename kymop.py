@@ -3,6 +3,7 @@ import base64
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import uuid
 from pathlib import Path
@@ -166,6 +167,9 @@ if __name__ == "__main__":
     labels = {}
     profiles = [profile("🔓 АВТО | Белые списки", WHITE, labels),
                 profile("⚡ АВТО | Чёрные списки", BLACK_SOURCES, labels)]
+    if os.getenv("XRAY_BIN"):
+        from quality import optimize
+        optimize(profiles)
     profiles = combine(profiles, labels)
     note = "💬 Нужна помощь с подключением?\nНапиши в Telegram @kymop1"
     meta = ["#profile-title: KymopServers", "#profile-update-interval: 1",
