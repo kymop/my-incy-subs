@@ -1,11 +1,12 @@
-"""Build two full INCY profiles. Selection takes place on the device."""
+"""Build automatic and individual INCY profiles."""
 import base64
+import hashlib
 import ipaddress
 import json
 import re
 import uuid
 from pathlib import Path
-from urllib.parse import urlsplit, parse_qsl
+from urllib.parse import urlsplit, parse_qsl, unquote
 
 from update import fetch_lines, BLACK_SOURCES, WHITE_SOURCES
 
@@ -63,13 +64,14 @@ def outbound(link):
     return {"protocol": "vless", "settings": {"vnext": [server]}, "streamSettings": stream}
 
 
-def profile(title, sources):
+def profile(title, sources, labels):
     groups = {}
     for link in sorted(fetch_lines(sources)):
         try:
             out = outbound(link)
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
+        labels[identity(out)] = unquote(urlsplit(link).fragment)
         st = out["streamSettings"]
         groups.setdefault((st["security"], st["network"]), []).append(out)
     nodes, seen = [], set()
@@ -104,9 +106,67 @@ def profile(title, sources):
     }
 
 
+def identity(node):
+    return json.dumps({k: v for k, v in node.items() if k != "tag"}, sort_keys=True)
+
+
+COUNTRIES = {
+    "🇬🇧": "Великобритания", "🇩🇪": "Германия", "🇫🇮": "Финляндия",
+    "🇳🇱": "Нидерланды", "🇺🇸": "США", "🇫🇷": "Франция", "🇷🇺": "Россия",
+    "🇸🇪": "Швеция", "🇵🇱": "Польша", "🇪🇪": "Эстония", "🇱🇻": "Латвия",
+    "🇨🇭": "Швейцария", "🇯🇵": "Япония", "🇸🇬": "Сингапур", "🇮🇹": "Италия",
+    "🇹🇷": "Турция", "🇦🇹": "Австрия", "🇨🇿": "Чехия", "🇪🇸": "Испания",
+}
+
+
+def location(label):
+    if "anycast" in label.lower():
+        return "🌐 Anycast"
+    flag = label.strip()[:2]
+    if flag in COUNTRIES:
+        return flag + " " + COUNTRIES[flag]
+    return "🌐 Сервер"
+
+
+def individual(autos, labels):
+    seen, names = set(), set()
+    for group, icon, category in zip(autos, ("⚪", "⚫"), ("Белые списки", "Чёрные списки")):
+        for node in group["outbounds"]:
+            address = ipaddress.ip_address(node["settings"]["vnext"][0]["address"])
+            if address in seen:
+                continue
+            seen.add(address)
+            place = location(labels.get(identity(node), ""))
+            code = hashlib.sha256(address.packed).hexdigest().upper()
+            name = f"{place}  ·  {icon} {code[:4]}"
+            if name in names:
+                name += code[4:8]
+            names.add(name)
+            stream = node["streamSettings"]
+            detail = " · ".join([category, stream["network"].upper(), stream["security"].upper()])
+            yield {
+                "remarks": name, "meta": {"serverDescription": detail},
+                "log": group["log"], "inbounds": group["inbounds"],
+                "outbounds": [node],
+                "routing": {"rules": [{"type": "field", "network": "tcp,udp",
+                                       "outboundTag": node["tag"]}]}
+            }
+
+
+def combine(autos, labels):
+    singles = list(individual(autos, labels))
+    expected = {ipaddress.ip_address(n["settings"]["vnext"][0]["address"])
+                for group in autos for n in group["outbounds"]}
+    if not (len(singles) == len(expected) == len({p["remarks"] for p in singles}) <= 40):
+        raise RuntimeError("Invalid manual server list")
+    return autos + singles
+
+
 if __name__ == "__main__":
-    profiles = [profile("🔓 АВТО | Белые списки", WHITE),
-                profile("⚡ АВТО | Чёрные списки", BLACK_SOURCES)]
+    labels = {}
+    profiles = [profile("🔓 АВТО | Белые списки", WHITE, labels),
+                profile("⚡ АВТО | Чёрные списки", BLACK_SOURCES, labels)]
+    profiles = combine(profiles, labels)
     note = "💬 Нужна помощь с подключением?\nНапиши в Telegram @kymop1"
     meta = ["#profile-title: KymopServers", "#profile-update-interval: 1",
             "#support-url: https://t.me/kymop1",
