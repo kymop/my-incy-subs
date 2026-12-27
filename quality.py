@@ -72,13 +72,16 @@ def measure(pair):
                 return None
             first = fetch(port, SPEED)
             if first is None:
-                if fetch(port, TIKTOK):
-                    record("TikTok only")
+                web = fetch(port, TIKTOK)
+                if web is not None:
+                    return (None, web)
                 return None
             web = fetch(port, TIKTOK)
             second = fetch(port, SPEED)
             if second is not None:
                 return (max(first, second), web)
+            if web is not None:
+                return (None, web)
         except (ValueError, subprocess.TimeoutExpired):
             return None
         finally:
@@ -90,10 +93,14 @@ def prioritize(group, results):
     nodes = group["outbounds"]
     if len(nodes) != len(results):
         raise ValueError("Incomplete results")
-    ranked = sorted([(v[0], n["tag"], v[1]) for n, v in zip(nodes, results) if v],
+    ranked = sorted([(v[0], n["tag"], v[1]) for n, v in zip(nodes, results) if v and v[0] is not None],
                     key=lambda item: item[0])
     tags = [r[1] for r in ranked]
     video = [r[1] for r in ranked if r[2] is not None]
+    backups = sorted((v[1], n["tag"]) for n, v in zip(nodes, results)
+                     if v and v[0] is None and v[1] is not None)
+    if len(video) < 3:
+        video.extend(tag for _, tag in backups[:3-len(video)])
     route = group["routing"]
     default = route["balancers"][0]
     # Keep phone-side discovery when the runner cannot see enough mobile endpoints.
@@ -101,20 +108,23 @@ def prioritize(group, results):
         pool = tags[:8]
         default["selector"] = pool
         group["observatory"]["subjectSelector"] = pool.copy()
-        if len(video) >= 2:
-            selected = video[:5]
+    if len(video) >= 2:
+        selected = video[:5]
+        if len(tags) >= 3:
             group["observatory"]["subjectSelector"] = list(dict.fromkeys(pool + selected))
-            route["balancers"].append({"tag": "video", "selector": selected,
-                                        "fallbackTag": pool[0], "strategy": {"type": "leastPing"}})
-            route["rules"].insert(0, {"type": "field", "domain": [
-                "domain:tiktok.com", "domain:tiktokv.com", "domain:tiktokcdn.com",
-                "domain:tiktokcdn-us.com", "domain:tiktokcdn-eu.com", "domain:tiktokv.us"],
-                "balancerTag": "video"})
+        route["balancers"].append({"tag": "video", "selector": selected,
+                                    "fallbackTag": tags[0] if tags else selected[0],
+                                    "strategy": {"type": "leastPing"}})
+        route["rules"].insert(0, {"type": "field", "domain": [
+            "domain:tiktok.com", "domain:tiktokv.com", "domain:tiktokcdn.com",
+            "domain:tiktokcdn-us.com", "domain:tiktokcdn-eu.com", "domain:tiktokv.us"],
+            "balancerTag": "video"})
     if tags:
         default["fallbackTag"] = tags[0]
     if len(tags) >= 3:
         group["observatory"]["probeInterval"] = "40s"
-    return f"{len(tags)}/{len(nodes)} downloads, {len(video)} TikTok web"
+    web_count = sum(1 for v in results if v and v[1] is not None)
+    return f"{len(tags)}/{len(nodes)} downloads, {web_count} TikTok web"
 
 
 def optimize(profiles):
