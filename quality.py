@@ -20,6 +20,7 @@ def record(key):
 
 SIZE = 131072
 SPEED = f"https://speed.cloudflare.com/__down?bytes={SIZE}"
+SECONDARY = "https://proof.ovh.net/files/1Mb.dat"
 TIKTOK = "https://www.tiktok.com/robots.txt"
 
 
@@ -30,15 +31,20 @@ def fetch(port, url):
             "%{http_code} %{size_download} %{time_total} %{content_type}", url]
     if not port:
         args[2:6] = []
+    if url == SECONDARY:
+        args[2:2] = ["--range", f"0-{SIZE-1}"]
     res = subprocess.run(args, capture_output=True, timeout=9, text=True)
     if res.returncode:
+        if url == SPEED and res.stdout[:3] in ("403", "429"):
+            record("alternate download")
+            return fetch(port, SECONDARY)
         record(f"curl {res.returncode} " + res.stdout[:3])
         return None
     code, length, duration, mime = res.stdout.split(maxsplit=3)
-    if code != "200":
+    if code != ("206" if url == SECONDARY else "200"):
         record("http " + code)
         return None
-    if url == SPEED and int(length) == SIZE and mime.startswith("application/octet-stream"):
+    if url in (SPEED, SECONDARY) and int(length) == SIZE and mime.startswith("application/octet-stream"):
         return float(duration)
     if url == TIKTOK and int(length) > 0 and mime.startswith("text/plain"):
         return float(duration)

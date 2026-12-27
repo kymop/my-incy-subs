@@ -6,6 +6,7 @@ import json
 import os
 import re
 import uuid
+import socket
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qsl, unquote
 
@@ -19,7 +20,7 @@ WHITE = WHITE_SOURCES + [
 
 def outbound(link):
     uri = urlsplit(link)
-    if uri.scheme != "vless" or not uri.port or not ipaddress.ip_address(uri.hostname).is_global:
+    if uri.scheme != "vless" or not uri.port or not ipaddress.ip_address(uri.hostname).is_global or ipaddress.ip_address(uri.hostname).is_multicast:
         raise ValueError()
     q = dict(parse_qsl(uri.query))
     net = q.get("type", "tcp")
@@ -65,9 +66,35 @@ def outbound(link):
     return {"protocol": "vless", "settings": {"vnext": [server]}, "streamSettings": stream}
 
 
-def candidates(sources, labels):
+def resolved_extras(links):
+    # Keep TLS/Reality SNI, pin only public IPv4 addresses for mobile networks.
+    hosts = {}
+    for link in sorted(links):
+        if not link.startswith("vless://"):
+            continue
+        try:
+            uri = urlsplit(link)
+            host = uri.hostname
+            if not host or not uri.port or not uri.username or not re.fullmatch(r"[a-zA-Z0-9.-]+", host):
+                continue
+            if host not in hosts:
+                if len(hosts) >= 48:
+                    continue
+                hosts[host] = []
+                hosts[host] = sorted(set(socket.gethostbyname_ex(host)[2]))[:3]
+            for ip in hosts[host]:
+                addr = ipaddress.ip_address(ip)
+                if addr.is_global and not addr.is_multicast:
+                    netloc = f"{uri.username}@{addr}:{uri.port}"
+                    yield uri._replace(netloc=netloc).geturl().replace("extra=null&", "extra=%7B%7D&")
+        except (ValueError, OSError, UnicodeError):
+            continue
+
+
+def candidates(sources, labels, resolve=False):
     groups = {}
-    for link in sorted(fetch_lines(sources)):
+    links = fetch_lines(sources)
+    for link in (resolved_extras(links) if resolve else sorted(links)):
         try:
             out = outbound(link)
         except (ValueError, KeyError, TypeError, AttributeError):
@@ -176,7 +203,9 @@ if __name__ == "__main__":
         from quality import optimize
         extra = candidates([
             "https://raw.githubusercontent.com/MrRabbitson/RabbitProxyZ-proxy-list/main/whitelists.txt",
-        ], labels)
+            "https://raw.githubusercontent.com/RKPchannel/RKP_bypass_configs/main/whitelist.txt",
+            WHITE_SOURCES[1], WHITE[4],
+        ], labels, resolve=True)
         optimize(profiles, [node for group in extra.values() for node in group])
     profiles = combine(profiles, labels)
     note = "💬 Нужна помощь с подключением?\nНапиши в Telegram @kymop1"
