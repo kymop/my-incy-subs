@@ -1,1 +1,1 @@
-baseline True | WHITE 0/9 downloads, 0 TikTok web {'xray exit 23': 9} | BLACK 0/20 downloads, 0 TikTok web {'xray exit 23': 20}
+baseline True | WHITE 1/9 downloads, 1 TikTok web {'curl 22 403': 4, 'curl 28 200': 1, 'curl 28 000': 6, 'TikTok only': 5} | BLACK 6/20 downloads, 6 TikTok web {'curl 22 403': 5, 'TikTok only': 6, 'curl 35 000': 7, 'curl 28 000': 9, 'curl 28 200': 1}
