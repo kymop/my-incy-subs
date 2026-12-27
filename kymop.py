@@ -65,7 +65,7 @@ def outbound(link):
     return {"protocol": "vless", "settings": {"vnext": [server]}, "streamSettings": stream}
 
 
-def profile(title, sources, labels):
+def candidates(sources, labels):
     groups = {}
     for link in sorted(fetch_lines(sources)):
         try:
@@ -75,6 +75,11 @@ def profile(title, sources, labels):
         labels[identity(out)] = unquote(urlsplit(link).fragment)
         st = out["streamSettings"]
         groups.setdefault((st["security"], st["network"]), []).append(out)
+    return groups
+
+
+def profile(title, sources, labels):
+    groups = candidates(sources, labels)
     nodes, seen = [], set()
     while any(groups.values()) and len(nodes) < 20:
         for key in sorted(groups):
@@ -169,7 +174,10 @@ if __name__ == "__main__":
                 profile("⚡ АВТО | Чёрные списки", BLACK_SOURCES, labels)]
     if os.getenv("XRAY_BIN"):
         from quality import optimize
-        optimize(profiles)
+        extra = candidates([
+            "https://raw.githubusercontent.com/MrRabbitson/RabbitProxyZ-proxy-list/main/whitelists.txt",
+        ], labels)
+        optimize(profiles, [node for group in extra.values() for node in group])
     profiles = combine(profiles, labels)
     note = "💬 Нужна помощь с подключением?\nНапиши в Telegram @kymop1"
     meta = ["#profile-title: KymopServers", "#profile-update-interval: 1",
