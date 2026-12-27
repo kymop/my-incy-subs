@@ -1,0 +1,29 @@
+name: Auto Update INCY Configs
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run config parser and ping checker
+        run: python update.py
+
+      - name: Commit and push updated lists
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add black_top40.txt white_top40.txt
+          git diff --quiet && git diff --staged --quiet || git commit -m "Update top-40 black and white lists"
+          git push
