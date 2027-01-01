@@ -1,1 +1,1 @@
-baseline True | WHITE 6/14 downloads, 8 TikTok web {'alternate download': 8, 'curl 28 000': 10, 'curl 35 000': 3, 'curl 28 200': 1} added 0/13 {'curl 35 000': 11, 'curl 28 000': 15} | BLACK 12/20 downloads, 12 TikTok web {'curl 35 000': 11, 'alternate download': 2, 'curl 28 000': 5}
+baseline True | WHITE 3/7 downloads, 4 TikTok web {'curl 35 000': 2, 'alternate download': 3, 'curl 28 000': 5} added 0/13 {'curl 35 000': 11, 'curl 28 000': 15} | BLACK 9/20 downloads, 10 TikTok web {'curl 35 000': 12, 'curl 28 000': 9, 'alternate download': 1}
